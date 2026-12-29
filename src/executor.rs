@@ -1,28 +1,26 @@
 use crate::code_generator::{Codes, OpCode};
 use core::num::Wrapping;
 
+#[repr(transparent)]
 #[derive(Clone, Copy)]
-pub union Value {
-    __as_f64: f64,
-    __as_i64: Wrapping<i64>,
-}
+pub struct Value(u64);
 
 impl Value {
     #[inline(always)]
     pub fn from_f64(v: f64) -> Self {
-        Self { __as_f64: v }
+        Self(v.to_bits())
     }
     #[inline(always)]
     pub fn from_i64(v: Wrapping<i64>) -> Self {
-        Self { __as_i64: v }
+        Self(v.0.cast_unsigned())
     }
     #[inline(always)]
     pub fn as_f64(&self) -> f64 {
-        unsafe { self.__as_f64 }
+        f64::from_bits(self.0)
     }
     #[inline(always)]
     pub fn as_i64(&self) -> Wrapping<i64> {
-        unsafe { self.__as_i64 }
+        Wrapping(self.0.cast_signed())
     }
 }
 
@@ -40,6 +38,7 @@ pub enum Register {
     RAX = 3,
 }
 
+#[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
 struct Registers([Value; 4]);
 
@@ -54,14 +53,14 @@ impl core::ops::Index<Register> for Registers {
     type Output = Value;
     #[inline(always)]
     fn index<'a>(&'a self, r: Register) -> &'a Value {
-        unsafe { &*self.0.as_ptr().add(r as usize) }
+        &self.0[r as usize]
     }
 }
 
 impl core::ops::IndexMut<Register> for Registers {
     #[inline(always)]
     fn index_mut<'a>(&'a mut self, r: Register) -> &'a mut Value {
-        unsafe { &mut *self.0.as_mut_ptr().add(r as usize) }
+        &mut self.0[r as usize]
     }
 }
 
@@ -75,14 +74,8 @@ pub fn execute(codes: Codes) {
     let mut r = Registers::new();
     let mut stack = Vec::with_capacity(4096);
 
-    #[cfg(debug_assertions)]
-    let mut stdout = std::io::stdout();
-    #[cfg(not(debug_assertions))]
     let mut stdout = std::io::stdout().lock();
 
-    #[cfg(debug_assertions)]
-    let mut stdin = std::io::stdin();
-    #[cfg(not(debug_assertions))]
     let mut stdin = std::io::stdin().lock();
 
     let mut rip = codes.entry_point;
@@ -314,7 +307,7 @@ pub fn execute(codes: Codes) {
                 }
                 #[cfg(not(debug_assertions))]
                 unsafe {
-                    r[r1] = stack.as_ptr().add(rbp - 2 - index).read();
+                    r[r1] = *stack.get_unchecked(rbp - 2 - index);
                 }
             }
             OpCode::GetVar(index, r1) => {
@@ -324,7 +317,7 @@ pub fn execute(codes: Codes) {
                 }
                 #[cfg(not(debug_assertions))]
                 unsafe {
-                    r[r1] = stack.as_ptr().add(rbp + index).read();
+                    r[r1] = *stack.get_unchecked(rbp + index);
                 }
             }
             OpCode::GetVarComputed(index, r1) => {
@@ -336,7 +329,7 @@ pub fn execute(codes: Codes) {
                 }
                 #[cfg(not(debug_assertions))]
                 unsafe {
-                    r[r1] = stack.as_ptr().add(rbp + (r[index].as_i64().0 as usize)).read();
+                    r[r1] = *stack.get_unchecked(rbp + (r[index].as_i64().0 as usize));
                 }
             }
             OpCode::SetVar(index, r1) => {
